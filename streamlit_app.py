@@ -34,10 +34,27 @@ def load_sheet(raw_key, tab):
     from google.oauth2.service_account import Credentials
     from google.auth.transport.requests import AuthorizedSession
 
-    info = json.loads(raw_key)
-    if info.get("type") != "service_account":
-        raise SheetError("Use a Google service account JSON key in Streamlit Secrets.")
-    credentials = Credentials.from_service_account_info(info, scopes=[SCOPE])
+    if isinstance(raw_key, str):
+        try:
+            # strict=False tolerates real newlines pasted inside private_key
+            info = json.loads(raw_key.strip(), strict=False)
+        except ValueError:
+            raise SheetError("GOOGLE_SERVICE_ACCOUNT is not valid JSON. Paste the entire key file, "
+                             "from { to }, between the triple single quotes.")
+    else:  # secrets written as a TOML table [GOOGLE_SERVICE_ACCOUNT]
+        info = dict(raw_key)
+    if not isinstance(info, dict) or info.get("type") != "service_account":
+        raise SheetError("Use a Google service account JSON key in Streamlit Secrets "
+                         '(it must contain "type": "service_account").')
+    missing = [k for k in ("client_email", "private_key", "token_uri") if not info.get(k)]
+    if missing:
+        raise SheetError("Service account JSON is incomplete, missing: " + ", ".join(missing))
+    info["private_key"] = info["private_key"].replace("\\n", "\n")
+    try:
+        credentials = Credentials.from_service_account_info(info, scopes=[SCOPE])
+    except ValueError:
+        raise SheetError("The private_key in the service account JSON is damaged. "
+                         "Download a fresh JSON key and paste it unchanged.")
     base = f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}"
     with AuthorizedSession(credentials) as session:
         def get(path, **params):
