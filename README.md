@@ -1,17 +1,35 @@
 # Delivery lookup on Streamlit Community Cloud
 
-1. Create a **private** repository at https://github.com/new. Upload only streamlit_app.py and requirements.txt to its root. Never upload credentials.json, service account keys or customer records.
-2. In Google Cloud enable Google Sheets API and create a dedicated service account without project roles. Share the spreadsheet with its client_email as Viewer. Under Service Accounts → your account → Keys → Add key create a JSON key. Keep the download outside the repository. The old credentials.json is for OAuth and cannot be used here.
-3. At https://share.streamlit.io connect GitHub, choose Create app, select the private repository, main branch and streamlit_app.py. Use Python 3.12. Deploy initially without secrets. Verify the app is private under sharing settings before connecting real data. Only invite people authorized to view all deliveries.
-4. In the app's Settings → Secrets, paste the following TOML. Replace the placeholder between the triple single quotes with the entire JSON file including braces. Keep the quotes. Save and reboot the app if needed.
+Users sign in with Google. The app reads the sheet with the signed-in user's own access, so **Viewer** access to the sheet is enough and no service account is needed. Accounts that cannot view the sheet see no data.
+
+## Setup
+
+1. In Google Cloud select your project and enable the **Google Sheets API**.
+2. Open **Google Auth Platform** (OAuth consent screen). Choose **External**, fill in the app name and emails, and add the Google account of every person who will use the app under **Audience → Test users**.
+3. Under **Clients → Create client** choose **Web application**. Under **Authorized redirect URIs** add your app address followed by `/oauth2callback`, for example `https://YOUR-APP.streamlit.app/oauth2callback`. Copy the client ID and client secret.
+4. In Streamlit open the app's **Settings → Secrets**, replace everything with the following, fill in the values and save. Then reboot the app.
 
 ```toml
-GOOGLE_SERVICE_ACCOUNT = '''
-PASTE_JSON_HERE
-'''
 # TAB_NAME = "Orders"
+
+[auth]
+redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"
+cookie_secret = "A_LONG_RANDOM_STRING"
+client_id = "YOUR_CLIENT_ID"
+client_secret = "YOUR_CLIENT_SECRET"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+expose_tokens = ["access"]
+client_kwargs = { scope = "openid email profile https://www.googleapis.com/auth/spreadsheets.readonly", prompt = "select_account" }
 ```
 
-Leave TAB_NAME commented for the first tab. Row 1 must contain LocationType, CustomerName, Address, PaymentStatus, CustomerPhone, PageNumber and Timestamp. Refresh reads fresh rows. Search and payment filters work on the current session's copy. Check a phone number against the source and confirm in a signed-out private browser window that the app requires login.
+Generate the cookie secret with `python3 -c "import secrets; print(secrets.token_hex(32))"`. The redirect URI must be identical in Google Cloud and in Secrets.
 
-The app relies on Streamlit's private sharing setting for access control. Never make it public with credentials configured. The separate apps-script/Code.gs is the preserved Apps Script version.
+## Notes
+
+- When signing in, tick the box that allows the app to see your Google Sheets.
+- Google access lasts about one hour. After that the app asks you to sign in again when it refreshes.
+- The app reads the tab with ID `SHEET_GID` in streamlit_app.py, or the first tab if that one is gone. Set TAB_NAME to use another; keep it above `[auth]`.
+- Row 1 must contain LocationType, CustomerName, Address, PaymentStatus, CustomerPhone, PageNumber and Timestamp.
+- Never commit secrets, key files or customer records.
+
+The separate apps-script/Code.gs is the preserved Apps Script version.
